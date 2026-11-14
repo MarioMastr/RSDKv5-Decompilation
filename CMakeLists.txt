@@ -148,7 +148,7 @@ if(DEFINED DEP_PATH)
 endif()
 
 if(NOT DEFINED GAME_STATIC)
-    set(GAME_STATIC OFF)
+    set(GAME_STATIC ON)
 endif()
 
 target_compile_definitions(RetroEngine PRIVATE

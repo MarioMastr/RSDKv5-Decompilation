@@ -4,7 +4,7 @@
 #define BASE_ADDRESS 0x140000000
 
 #include <windows.h>
-#include <detours/detours.h>
+#include <detours.h>
 
 static size_t MODULE_ADDRESS = (size_t)GetModuleHandle(NULL);
 static size_t PROCESS_ENTRY = (size_t)DetourGetEntryPoint((HMODULE)BASE_ADDRESS);

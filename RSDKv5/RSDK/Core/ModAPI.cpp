@@ -10,7 +10,7 @@ using namespace RSDK;
 
 #if RETRO_MOD_LOADER_HOOK
 #if RETRO_PLATFORM == RETRO_WIN
-#include <detours/detours.h>
+#include <detours.h>
 #else
 #include <dobby.h>
 #endif

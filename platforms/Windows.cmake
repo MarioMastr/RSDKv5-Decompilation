@@ -24,7 +24,16 @@ set(ORIGINS_COLLISION 0)
 
 message(NOTICE "configuring for the " ${RETRO_SUBSYSTEM} " subsystem")
 
-set(COMPILE_OGG TRUE)
+find_package(Ogg CONFIG)
+
+if(NOT ${Ogg_FOUND})
+    set(COMPILE_OGG TRUE)
+    message(NOTICE "libogg not found, attempting to build from source")
+else()
+    message("found libogg")
+    add_library(libogg ALIAS Ogg::ogg)
+    target_link_libraries(RetroEngine libogg)
+endif()
 
 # i don't like this but it's what's on vcpkg so
 find_package(unofficial-theora CONFIG)
@@ -141,9 +150,12 @@ target_sources(RetroEngine PRIVATE ${RETRO_NAME}/${RETRO_NAME}.rc)
 
 # Setup Detours
 if(RETRO_MOD_LOADER)
-    find_path(DETOURS_INCLUDE_DIRS "detours/detours.h" PATHS dependencies/${DEP_PATH})
-    find_library(DETOURS_LIBRARY detours REQUIRED PATHS dependencies/${DEP_PATH}/detours)
-    target_include_directories(RetroEngine PRIVATE ${DETOURS_INCLUDE_DIR})
-    target_link_libraries(RetroEngine ${DETOURS_LIBRARY})
+    include(FetchContent)
+    FetchContent_Declare(
+        detours
+        GIT_REPOSITORY "https://github.com/0xeb/detours-cmake"
+    )
+    FetchContent_MakeAvailable(detours)
+    target_link_libraries(RetroEngine lib_detours)
     set(RETRO_MOD_LOADER_HOOK ON)
 endif()
