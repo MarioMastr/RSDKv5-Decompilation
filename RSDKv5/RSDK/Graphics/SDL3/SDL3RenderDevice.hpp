@@ -93,7 +93,6 @@ private:
     static uint8 lastTextureFormat;
 
 #if (SDL_VERSION >= SDL_VERSIONNUM(3, 4, 0))
-    static SDL_GPUDevice *gpuDevice;
-    static SDL_GPUShaderFormat gpuShaderFormat;
+    static SDL_GPUDevice *device;
 #endif
 };

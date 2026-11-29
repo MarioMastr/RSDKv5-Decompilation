@@ -6,8 +6,7 @@ SDL_Texture *RenderDevice::screenTexture[SCREEN_COUNT];
 SDL_Texture *RenderDevice::imageTexture = nullptr;
 
 #if (SDL_VERSION >= SDL_VERSIONNUM(3, 4, 0))
-SDL_GPUDevice *RenderDevice::gpuDevice = nullptr;
-SDL_GPUShaderFormat RenderDevice::gpuShaderFormat = SDL_GPU_SHADERFORMAT_INVALID;
+SDL_GPUDevice *RenderDevice::device = nullptr;
 #endif
 
 uint32 RenderDevice::displayModeIndex = 0;
@@ -156,7 +155,7 @@ void RenderDevice::FlipScreen()
 
 #if (SDL_VERSION >= SDL_VERSIONNUM(3, 4, 0))
     SetLinear();
-    if (gpuDevice && videoSettings.shaderSupport) {
+    if (device && videoSettings.shaderSupport) {
         int32 shaderID = videoSettings.shaderID;
         if (shaderID < 0 || shaderID >= shaderCount || !shaderList[shaderID].renderState)
             shaderID = 0;
@@ -165,8 +164,17 @@ void RenderDevice::FlipScreen()
             float2 pixelSize;
             float2 textureSize;
             float2 viewSize;
+#if RETRO_REV02
             float screenDim;
-        } uniforms = { pixelSize, textureSize, viewSize, videoSettings.dimMax * videoSettings.dimPercent };
+#endif
+        } uniforms = {
+            pixelSize,
+            textureSize,
+            viewSize,
+#if RETRO_REV02
+            videoSettings.dimMax * videoSettings.dimPercent
+#endif
+        };
 
         if (!SDL_SetGPURenderStateFragmentUniforms(shaderList[shaderID].renderState, 0, &uniforms, sizeof(uniforms))
             || !SDL_SetGPURenderState(renderer, shaderList[shaderID].renderState)) {
@@ -368,14 +376,15 @@ void RenderDevice::FlipScreen()
 #endif
     }
 #endif
-#if (SDL_VERSION >= SDL_VERSIONNUM(3, 4, 0))
-#undef SET_GPU_STATE
-SDL_SetGPURenderState(renderer, nullptr);
-#endif
     if (dimAmount < 1.0f) {
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0xFF - (dimAmount * 0xFF));
         SDL_RenderFillRect(renderer, NULL);
     }
+
+#if (SDL_VERSION >= SDL_VERSIONNUM(3, 4, 0))
+    SDL_SetGPURenderState(renderer, nullptr);
+#endif
+
     // no change here
     SDL_RenderPresent(renderer);
 }
@@ -408,9 +417,9 @@ void RenderDevice::Release(bool32 isRefresh)
     }
 
 #if (SDL_VERSION >= SDL_VERSIONNUM(3, 4, 0))
-    if (!isRefresh && gpuDevice) {
-        SDL_DestroyGPUDevice(gpuDevice);
-        gpuDevice = nullptr;
+    if (!isRefresh && device) {
+        SDL_DestroyGPUDevice(device);
+        device = nullptr;
     }
 #endif
 
@@ -642,7 +651,11 @@ bool RenderDevice::InitGraphicsAPI()
 void RenderDevice::LoadShader(const char *fileName, bool32 linear)
 {
 #if (SDL_VERSION >= SDL_VERSIONNUM(3, 4, 0))
-    if (!gpuDevice || gpuShaderFormat == SDL_GPU_SHADERFORMAT_INVALID || shaderCount == SHADER_COUNT)
+    char fullFilePath[0x100];
+    FileInfo info;
+    SDL_GPUShader *fragmentShader = nullptr;
+
+    if (!device || shaderCount == SHADER_COUNT)
         return;
 
     for (int32 i = 0; i < shaderCount; ++i) {
@@ -650,43 +663,128 @@ void RenderDevice::LoadShader(const char *fileName, bool32 linear)
             return;
     }
 
-    const char *folder = nullptr;
-    if (gpuShaderFormat == SDL_GPU_SHADERFORMAT_SPIRV)
-        folder = "SPIRV";
-    else if (gpuShaderFormat == SDL_GPU_SHADERFORMAT_DXIL)
-        folder = "DXIL";
-    else if (gpuShaderFormat == SDL_GPU_SHADERFORMAT_MSL)
-        folder = "MSL";
+    SDL_GPUShaderFormat shaderFormat;
+    const char *folder;
 
-    char fullFilePath[0x100];
-    sprintf_s(fullFilePath, sizeof(fullFilePath), "Data/Shaders/CSO-SDL3/%s/%s.frag", folder, fileName);
+    SDL_GPUShaderFormat formats = SDL_GetGPUShaderFormats(device);
+    if (formats & SDL_GPU_SHADERFORMAT_SPIRV)
+        shaderFormat = SDL_GPU_SHADERFORMAT_SPIRV;
+    else if (formats & SDL_GPU_SHADERFORMAT_DXIL)
+        shaderFormat = SDL_GPU_SHADERFORMAT_DXIL;
+    else if (formats & SDL_GPU_SHADERFORMAT_MSL)
+        shaderFormat = SDL_GPU_SHADERFORMAT_MSL;
+    else
+        shaderFormat = SDL_GPU_SHADERFORMAT_INVALID;
 
-    FileInfo info;
+    std::function<SDL_GPUShader *(const uint8 *, size_t)> createShader = [shaderFormat](const uint8 *bytecode, size_t bytecodeSize) {
+        SDL_GPUShaderCreateInfo shaderInfo {
+            .code_size = bytecodeSize,
+            .code = bytecode,
+            .entrypoint = "main",
+            .format = shaderFormat,
+            .stage = SDL_GPU_SHADERSTAGE_FRAGMENT,
+            .num_samplers = 1,
+            .num_storage_textures = 0,
+            .num_storage_buffers = 0,
+            .num_uniform_buffers = 1,
+        };
+        return SDL_CreateGPUShader(device, &shaderInfo);
+    };
+
+    sprintf_s(fullFilePath, sizeof(fullFilePath), "Data/Shaders/SDL3/%s.hlsl", fileName);
     InitFileInfo(&info);
-    if (!LoadFile(&info, fullFilePath, FMODE_RB)) {
-        PrintLog(PRINT_NORMAL, "[SDL3] Missing shader %s", fullFilePath);
-        return;
+    if (LoadFile(&info, fullFilePath, FMODE_RB)) {
+        char *fileData = NULL;
+        AllocateStorage((void **)&fileData, info.fileSize + 1, DATASET_TMP, false);
+        ReadBytes(&info, fileData, info.fileSize);
+        fileData[info.fileSize] = 0;
+        CloseFile(&info);
+
+#if RETRO_REV02
+        SDL_ShaderCross_HLSL_Define hlslDefines[0];
+        SDL_zero(hlslDefines);
+        hlslDefines[0].name = const_cast<char *>("RETRO_REV02");
+        hlslDefines[0].value = NULL;
+#endif
+
+        SDL_ShaderCross_HLSL_Info hlslInfo {
+            .source = fileData,
+            .entrypoint = "main",
+#if RETRO_REV02
+            .defines = hlslDefines,
+#endif
+            .shader_stage = SDL_SHADERCROSS_SHADERSTAGE_FRAGMENT,
+        };
+
+        size_t spirvSize = 0;
+        void *bytecode = SDL_ShaderCross_CompileSPIRVFromHLSL(&hlslInfo, &spirvSize);
+        if (!bytecode) {
+            PrintLog(PRINT_NORMAL, "[SDL3] Failed to compile shader %s: %s", fileName, SDL_GetError());
+            return;
+        }
+
+        SDL_ShaderCross_SPIRV_Info spirvInfo {
+            .bytecode = static_cast<const uint8 *>(bytecode),
+            .bytecode_size = spirvSize,
+            .entrypoint = "main",
+            .shader_stage = SDL_SHADERCROSS_SHADERSTAGE_FRAGMENT,
+        };
+
+        if (shaderFormat == SDL_GPU_SHADERFORMAT_SPIRV) {
+            fragmentShader = createShader(static_cast<const uint8 *>(bytecode), spirvSize);
+        }
+        else if (shaderFormat == SDL_GPU_SHADERFORMAT_DXIL) {
+            size_t dxilSize = 0;
+            const void *dxilBytecode = SDL_ShaderCross_CompileDXILFromSPIRV(&spirvInfo, &dxilSize);
+            if (!dxilBytecode) {
+                PrintLog(PRINT_NORMAL, "[SDL3] Failed to compile shader %s to DXIL: %s", fileName, SDL_GetError());
+                return;
+            }
+
+            fragmentShader = createShader(static_cast<const uint8 *>(dxilBytecode), dxilSize);
+        }
+        else if (shaderFormat == SDL_GPU_SHADERFORMAT_MSL) {
+            const void *mslBytecode = SDL_ShaderCross_TranspileMSLFromSPIRV(&spirvInfo);
+            if (!mslBytecode) {
+                PrintLog(PRINT_NORMAL, "[SDL3] Failed to compile shader %s to MSL: %s", fileName, SDL_GetError());
+                return;
+            }
+
+            fragmentShader = createShader(static_cast<const uint8 *>(mslBytecode), sizeof(mslBytecode));
+        }
+        else {
+            PrintLog(PRINT_NORMAL, "[SDL3] No supported shader format found for %s", fileName);
+            return;
+        }
     }
+    else {
+        // if the shader source doesn't exist, fall back and try to load the shader bytecode
+        if (shaderFormat == SDL_GPU_SHADERFORMAT_SPIRV)
+            folder = "SPIRV";
+        else if (shaderFormat == SDL_GPU_SHADERFORMAT_DXIL)
+            folder = "DXIL";
+        else if (shaderFormat == SDL_GPU_SHADERFORMAT_MSL)
+            folder = "MSL";
+        else {
+            PrintLog(PRINT_NORMAL, "[SDL3] No supported shader format found for %s", fileName);
+            return;
+        }
 
-    uint8 *fileData = NULL;
-    AllocateStorage((void **)&fileData, info.fileSize + 1, DATASET_TMP, false);
-    ReadBytes(&info, fileData, info.fileSize);
-    fileData[info.fileSize] = 0;
-    CloseFile(&info);
+        sprintf_s(fullFilePath, sizeof(fullFilePath), "Data/Shaders/CSO-SDL3/%s/%s.frag", folder, fileName);
+        InitFileInfo(&info);
+        if (LoadFile(&info, fullFilePath, FMODE_RB)) {
+            uint8 *fileData = NULL;
+            AllocateStorage((void **)&fileData, info.fileSize + 1, DATASET_TMP, false);
+            ReadBytes(&info, fileData, info.fileSize);
+            fileData[info.fileSize] = 0;
+            CloseFile(&info);
 
-    SDL_GPUShaderCreateInfo createInfo = {};
-    createInfo.code_size = info.fileSize;
-    createInfo.code = fileData;
-    createInfo.entrypoint = "main";
-    createInfo.format = gpuShaderFormat;
-    createInfo.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
-    createInfo.num_samplers = 1;
-    createInfo.num_uniform_buffers = 1;
-    SDL_GPUShader *fragmentShader = SDL_CreateGPUShader(gpuDevice, &createInfo);
-    RemoveStorageEntry((void **)&fileData);
-    if (!fragmentShader) {
-        PrintLog(PRINT_NORMAL, "[SDL3] Failed to create shader %s: %s", fileName, SDL_GetError());
-        return;
+            fragmentShader = createShader(fileData, info.fileSize);
+        }
+        else {
+            PrintLog(PRINT_NORMAL, "[SDL3] Failed to load shader %s", fileName);
+            return;
+        }
     }
 
     SDL_GPURenderStateCreateInfo stateInfo = {};
@@ -710,7 +808,7 @@ bool RenderDevice::InitShaders()
 {
 #if (SDL_VERSION >= SDL_VERSIONNUM(3, 4, 0))
     videoSettings.shaderSupport = true;
-    if (!gpuDevice || gpuShaderFormat == SDL_GPU_SHADERFORMAT_INVALID) {
+    if (!device) {
         videoSettings.shaderSupport = false;
     }
 #endif
@@ -761,23 +859,12 @@ bool RenderDevice::InitShaders()
 bool RenderDevice::SetupRendering()
 {
 #if (SDL_VERSION >= SDL_VERSIONNUM(3, 4, 0))
-    gpuDevice = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL | SDL_GPU_SHADERFORMAT_MSL, false, nullptr);
-    if (gpuDevice) {
-        renderer = SDL_CreateGPURenderer(gpuDevice, window);
-        if (renderer) {
-            SDL_GPUShaderFormat formats = SDL_GetGPUShaderFormats(gpuDevice);
-            if (formats & SDL_GPU_SHADERFORMAT_SPIRV)
-                gpuShaderFormat = SDL_GPU_SHADERFORMAT_SPIRV;
-            else if (formats & SDL_GPU_SHADERFORMAT_DXIL)
-                gpuShaderFormat = SDL_GPU_SHADERFORMAT_DXIL;
-            else if (formats & SDL_GPU_SHADERFORMAT_MSL)
-                gpuShaderFormat = SDL_GPU_SHADERFORMAT_MSL;
-            else
-                gpuShaderFormat = SDL_GPU_SHADERFORMAT_INVALID;
-        }
-        else {
-            SDL_DestroyGPUDevice(gpuDevice);
-            gpuDevice = nullptr;
+    device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL | SDL_GPU_SHADERFORMAT_MSL, false, nullptr);
+    if (device) {
+        renderer = SDL_CreateGPURenderer(device, window);
+        if (!renderer) {
+            SDL_DestroyGPUDevice(device);
+            device = nullptr;
         }
     }
 #endif

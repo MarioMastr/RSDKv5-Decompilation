@@ -578,6 +578,7 @@ extern "C" {
 #endif
 #elif RETRO_RENDERDEVICE_SDL3 || RETRO_INPUTDEVICE_SDL3 || RETRO_AUDIODEVICE_SDL3
 #include <SDL3/SDL.h>
+#include <SDL3_shadercross/SDL_shadercross.h>
 #endif
 
 #include <theora/theoradec.h>

@@ -107,6 +107,11 @@ elseif(RETRO_SUBSYSTEM STREQUAL "SDL3")
         $<TARGET_NAME_IF_EXISTS:SDL3::SDL3main>
         $<IF:$<TARGET_EXISTS:SDL3::SDL3>,SDL3::SDL3,SDL3::SDL3-static>
     )
+    
+    set(SDLSHADERCROSS_SHARED OFF)
+    set(SDLSHADERCROSS_STATIC ON)
+    add_subdirectory(dependencies/sdl3/SDL_shadercross)
+    target_link_libraries(RetroEngine SDL3_shadercross-static)
 else()
     message(FATAL_ERROR "RETRO_SUBSYSTEM must be one of DX9, DX11, OGL, VK, SDL2, or SDL3")
 endif()

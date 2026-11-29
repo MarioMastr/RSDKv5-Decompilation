@@ -87,6 +87,11 @@ elseif(RETRO_SUBSYSTEM STREQUAL "SDL3")
     target_link_libraries(RetroEngine ${SDL3_STATIC_LIBRARIES})
     target_link_options(RetroEngine PRIVATE ${SDL3_STATIC_LDLIBS_OTHER})
     target_compile_options(RetroEngine PRIVATE ${SDL3_STATIC_CFLAGS})
+
+    set(SDLSHADERCROSS_SHARED OFF)
+    set(SDLSHADERCROSS_STATIC ON)
+    add_subdirectory(dependencies/sdl3/SDL_shadercross)
+    target_link_libraries(RetroEngine SDL3_shadercross-static)
 endif()
 
 if(NOT RETRO_SUBSYSTEM STREQUAL SDL3)
