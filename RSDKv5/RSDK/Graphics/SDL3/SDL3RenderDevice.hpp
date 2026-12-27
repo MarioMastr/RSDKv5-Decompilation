@@ -1,10 +1,6 @@
-#if (SDL_VERSION >= SDL_VERSIONNUM(3, 4, 0))
 struct ShaderEntry : public ShaderEntryBase {
-    SDL_GPURenderState *renderState;
+    SDL_GPUGraphicsPipeline *shaderPipeline;
 };
-#else
-using ShaderEntry = ShaderEntryBase;
-#endif
 
 class RenderDevice : public RenderDeviceBase
 {
@@ -12,11 +8,12 @@ public:
     struct WindowInfo {
         union {
             struct {
-                // i wanna do uint32 : 32 but idk if other compilers like that
-                uint32 _pad;
+                uint32 _pad;    // displayID
+                uint32 _format;
                 int32 width;
                 int32 height;
-                int32 refresh_rate;
+                float _density;
+                float refresh_rate;
             };
             SDL_DisplayMode internal;
         } * displays;
@@ -52,17 +49,29 @@ public:
     static inline void ShowCursor(bool32 shown) { if (shown )SDL_ShowCursor(); else SDL_HideCursor(); }
     static inline bool GetCursorPos(Vector2 *pos)
     {
-        SDL_GetMouseState((float *)&pos->x, (float *)&pos->y);
+        float x, y;
+        SDL_GetMouseState(&x, &y);
+        pos->x = x;
+        pos->y = y;
         return true;
     };
 
     static inline void SetWindowTitle() { SDL_SetWindowTitle(window, gameVerInfo.gameTitle); };
 
     static SDL_Window *window;
-    static SDL_Renderer *renderer;
-    static SDL_Texture *screenTexture[SCREEN_COUNT];
+    static SDL_GPUDevice *device;
 
-    static SDL_Texture *imageTexture;
+    static SDL_GPUTexture *screenTexture[SCREEN_COUNT];
+    static SDL_GPUTexture *imageTexture;
+
+    static SDL_GPUTransferBuffer *screenTransfer[SCREEN_COUNT];
+    static SDL_GPUTransferBuffer *imageTransfer;
+
+    static SDL_GPUShader *vertexShader;
+    static SDL_GPUBuffer *vertexBufferGPU;
+
+    static SDL_GPUSampler *samplerNearest;
+    static SDL_GPUSampler *samplerLinear;
 
 private:
     static bool SetupRendering();
@@ -73,12 +82,12 @@ private:
 
     static void ProcessEvent(SDL_Event event);
 
-    static SDL_FColor GetFColor(uint32 color);
+    static bool LoadBackupShader();
+    static void ReleaseShaderPipelines();
+    static void StageImage();
 
-#if (SDL_VERSION >= SDL_VERSIONNUM(3, 4, 0))
-    static void SetLinear();
-    static void ReleaseShaders();
-#endif
+    static SDL_GPUViewport GetLetterboxViewport(uint32 width, uint32 height);
+    static void UpdateMouseViewport(const SDL_GPUViewport &viewport, uint32 width, uint32 height);
 
     static uint32 displayModeIndex;
     static int32 displayModeCount;
@@ -89,11 +98,11 @@ private:
 
     static RenderVertex vertexBuffer[!RETRO_REV02 ? 24 : 60];
 
-    // thingo majigo for handling video/image swapping
-    static uint8 lastTextureFormat;
+    static bool32 screenDirty[SCREEN_COUNT];
+    static bool32 imageDirty;
+    static uint32 imageBuffer[RETRO_VIDEO_TEXTURE_W * RETRO_VIDEO_TEXTURE_H];
 
-#if (SDL_VERSION >= SDL_VERSIONNUM(3, 4, 0))
-    static SDL_GPUDevice *gpuDevice;
-    static SDL_GPUShaderFormat gpuShaderFormat;
-#endif
+    static SDL_GPUTextureFormat textureFormat;
+
+    static uint8 lastTextureFormat;
 };
