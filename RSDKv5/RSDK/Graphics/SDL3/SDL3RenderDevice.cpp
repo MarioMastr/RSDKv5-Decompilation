@@ -265,27 +265,24 @@ void RenderDevice::FlipScreen()
     if (shaderID < 0 || shaderID >= shaderCount || !shaderList[shaderID].shaderPipeline)
         shaderID = 0;
 
-
-    if (videoSettings.shaderSupport) {
-        struct ShaderConstants {
-            float2 pixelSize;
-            float2 textureSize;
-            float2 viewSize;
+    struct ShaderConstants {
+        float2 pixelSize;
+        float2 textureSize;
+        float2 viewSize;
 #if RETRO_REV02
-            float2 screenDim;
+        float2 screenDim;
 #endif
-        } uniforms = {
-            pixelSize,
-            textureSize,
-            { viewport.w, viewport.h },
+    } uniforms = {
+        pixelSize,
+        textureSize,
+        { viewport.w, viewport.h },
 #if RETRO_REV02
-            dimAmount
+        dimAmount
 #endif
-        };
+    };
 
-        SDL_PushGPUFragmentUniformData(cmd, 0, &uniforms, sizeof(uniforms));
-        SDL_BindGPUGraphicsPipeline(renderPass, shaderList[shaderID].shaderPipeline);
-    }
+    SDL_PushGPUFragmentUniformData(cmd, 0, &uniforms, sizeof(uniforms));
+    SDL_BindGPUGraphicsPipeline(renderPass, shaderList[shaderID].shaderPipeline);
 
     int32 startVert = 0;
     SDL_GPUTextureSamplerBinding samplerBinding {
