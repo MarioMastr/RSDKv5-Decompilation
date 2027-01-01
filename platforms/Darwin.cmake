@@ -1,127 +1,106 @@
-project(RetroEngine)
-
-# the problem with using homebrew as a source for all your precompiled libraries is that
-# they don't allow for universal binaries: they only come in either arm64 or x86_64.
-# if you want universal binaries, compile both arm64 and x86_64 separately and use
-# the command 'lipo' to combine them together. alternatively, just compile for
-# whichever architecture you use
-set(CMAKE_OSX_ARCHITECTURES "arm64")
-
-option(RETRO_RESOURCES "Whether or not use macOS's bundle to house the game files" ON)
-
-set(RETRO_ICON ${CMAKE_CURRENT_SOURCE_DIR}/${RETRO_NAME}/${RETRO_NAME}.icns)
-
-if (RETRO_RESOURCES)
-    set(MACOSX_BUNDLE_ICON_FILE ${RETRO_ICON})
-    set_source_files_properties(${RETRO_ICON} PROPERTIES MACOSX_PACKAGE_LOCATION "Resources")
-    add_executable(RetroEngine MACOSX_BUNDLE ${RETRO_ICON} ${RETRO_FILES} dependencies/mac/cocoaHelpers.mm)
-    set(CMAKE_BUILD_RPATH "@loader_path/../../Frameworks")
-else()
-    add_executable(RetroEngine ${RETRO_ICON} ${RETRO_FILES} dependencies/mac/cocoaHelpers.mm)
-endif()
-
-set(RETRO_SUBSYSTEM "VK" CACHE STRING "The subsystem to use")
-option(USE_MINIAUDIO "Whether or not to use MiniAudio." OFF)
-
-find_package(Ogg CONFIG)
-
-if(NOT ${Ogg_FOUND})
-    message(NOTICE "libogg not found, please install libogg from homebrew")
-else()
-    message("found libogg")
-    target_include_directories(RetroEngine PUBLIC ${Ogg_INCLUDE_DIR})
-    target_link_libraries(RetroEngine "${Ogg_INCLUDE_DIR}/../lib/libogg.a")
-endif()
+# PKG-CONFIG IS USED AS THE MAIN DRIVER
+# bc cmake is inconsistent as fuuuckkk
 
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(THEORA REQUIRED theora)
 
-if (${THEORA_FOUND})
-    message("found theora")
-    target_include_directories(RetroEngine PUBLIC ${THEORA_INCLUDE_DIRS})
-    target_link_directories(RetroEngine PUBLIC ${THEORA_LIBRARY_DIRS})
-    target_link_libraries(RetroEngine libtheora.a)
+add_executable(RetroEngine ${RETRO_FILES})
+
+set(RETRO_SUBSYSTEM "VK" CACHE STRING "The subsystem to use")
+set(RETRO_ICON ${RETRO_NAME}/${RETRO_NAME}.icns CACHE STRING "The icon to use for the application bundle")
+set(DEP_PATH mac)
+
+option(USE_MINIAUDIO "Whether or not to use MiniAudio." OFF)
+option(RETRO_RESOURCES "Whether or not use macOS's bundle to house the game files" ON)
+
+target_sources(RetroEngine PRIVATE ${RETRO_ICON} dependencies/${DEP_PATH}/cocoaHelpers.mm)
+
+if (${RETRO_RESOURCES})
+    set_source_files_properties(${RETRO_ICON} PROPERTIES MACOSX_PACKAGE_LOCATION "Resources")
+endif()
+
+pkg_check_modules(Ogg REQUIRED IMPORTED_TARGET GLOBAL ogg)
+
+if(NOT ${Ogg_FOUND})
+    message(FATAL_ERROR "libogg not found, please install libogg from homebrew")
 else()
-    message(NOTICE "theora not found, please install theora from homebrew")
+    message("found libogg")
+    target_link_libraries(RetroEngine PkgConfig::Ogg)
+endif()
+
+pkg_check_modules(Theora REQUIRED IMPORTED_TARGET theora)
+
+if (NOT ${Theora_FOUND})
+    message(FATAL_ERROR "theora not found, please install theora from homebrew")
+else()
+    message("found theora")
+    target_link_libraries(RetroEngine PkgConfig::Theora)
 endif()
 
 if(RETRO_SUBSYSTEM STREQUAL "OGL")
     set(USE_MINIAUDIO ON)
-    pkg_check_modules(GLFW REQUIRED glfw3)
+    pkg_check_modules(GLFW REQUIRED IMPORTED_TARGET GLOBAL glfw3)
 
-    if(NOT GLFW_FOUND)
-        message("could not find glfw, please install glfw from homebrew")
+    if(NOT ${GLFW_FOUND})
+        message(FATAL_ERROR "could not find glfw, please install glfw from homebrew")
     else()
         message("found GLFW")
-        target_include_directories(RetroEngine PUBLIC ${GLFW_INCLUDE_DIR})
-        target_link_directories(RetroEngine PUBLIC ${GLFW_LIBRARY_DIRS})
     endif()
 
-    find_package(GLEW CONFIG)
+    pkg_check_modules(GLEW REQUIRED IMPORTED_TARGET GLOBAL glew)
 
-    if(NOT GLEW_FOUND)
-        message(NOTICE "could not find glew, please install glew from homebrew")
-
+    if(NOT ${GLEW_FOUND})
+        message(FATAL_ERROR "could not find glew, please install glew from homebrew")
     else()
         message("found GLEW")
     endif()
 
     target_link_libraries(RetroEngine
-        GLEW::glew
-        libglfw3.a
+        PkgConfig::GLEW
+        PkgConfig::GLFW
     )
 elseif(RETRO_SUBSYSTEM STREQUAL "VK")
     set(USE_MINIAUDIO ON)
-    find_package(glfw3 CONFIG)
+    pkg_check_modules(GLFW REQUIRED IMPORTED_TARGET GLOBAL glfw3)
 
-    if(NOT glfw3_FOUND)
-        message("could not find glfw, please install from homebrew")
+    if(NOT ${GLFW_FOUND})
+        message(FATAL_ERROR "could not find glfw, please install from homebrew")
     else()
         message("found GLFW")
     endif()
 
-    find_package(Vulkan REQUIRED)
+    pkg_check_modules(Vulkan REQUIRED IMPORTED_TARGET GLOBAL vulkan)
 
     target_compile_definitions(RetroEngine PRIVATE VULKAN_USE_GLFW=1)
     target_link_libraries(RetroEngine
-        glfw
-        Vulkan::Vulkan
+        PkgConfig::GLFW
+        PkgConfig::Vulkan
     )
 elseif(RETRO_SUBSYSTEM STREQUAL "SDL2")
-    find_package(SDL2 REQUIRED)
-    if(NOT SDL2_FOUND)
-        message("could not find sdl2, please install from homebrew")
+    pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET GLOBAL sdl2)
+    if(NOT ${SDL2_FOUND})
+        message(FATAL_ERROR "could not find sdl2, please install from homebrew")
     else()
         message("found sdl2")
+        target_link_libraries(RetroEngine PkgConfig::SDL2)
     endif()
-    target_link_libraries(RetroEngine SDL2::SDL2-static)
-elseif(RETRO_SUBSYSTEM STREQUAL "SDL3")
-    find_package(SDL3 REQUIRED)
-    if(NOT SDL3_FOUND)
-        message("could not find sdl3, please install from homebrew")
-    else()
-        message("found sdl3")
-    endif()
-    target_link_libraries(RetroEngine SDL3::SDL3-static)
 else()
-    message(FATAL_ERROR "RETRO_SUBSYSTEM must be OGL, VK, SDL2, or SDL3 if available")
-endif()
-
-if(USE_MINIAUDIO)
-    target_compile_definitions(RetroEngine PRIVATE RETRO_AUDIODEVICE_MINI=1)
-endif()
-
-if (RETRO_RESOURCES)
-    target_compile_definitions(RetroEngine PRIVATE RETRO_RESOURCES=1)
+    message(FATAL_ERROR "RETRO_SUBSYSTEM must be OGL, VK, or SDL2")
 endif()
 
 target_link_libraries(RetroEngine "-framework AppKit" "-framework IOKit")
 
-message(NOTICE "configuring for the " ${RETRO_SUBSYSTEM} " subsystem")
+set_target_properties(RetroEngine PROPERTIES
+    MACOSX_BUNDLE ${RETRO_RESOURCES}
+    MACOSX_BUNDLE_ICON_FILE ${RETRO_NAME}
+    BUILD_RPATH "@loader_path/../../Frameworks"
+)
 
-target_include_directories(RetroEngine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/dependencies/mac)
+target_compile_definitions(RetroEngine PRIVATE
+    RETRO_AUDIODEVICE_MINI=$<BOOL:${USE_MINIAUDIO}>
+    RETRO_RESOURCES=$<BOOL:${RETRO_RESOURCES}>
+)
 
-if (WITH_RSDK AND NOT GAME_STATIC AND RETRO_RESOURCES AND NOT EXISTS ${CMAKE_CURRENT_BINARY_DIR}/../Frameworks)
+if (${WITH_RSDK} AND NOT ${GAME_STATIC} AND ${RETRO_RESOURCES} AND NOT EXISTS ${CMAKE_CURRENT_BINARY_DIR}/../Frameworks)
     add_custom_command(TARGET RetroEngine POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory
             $<TARGET_FILE_DIR:RetroEngine>/../Frameworks/
