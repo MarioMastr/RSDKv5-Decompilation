@@ -291,11 +291,6 @@ bool RenderDevice::SetupRendering()
     std::vector<const char *> extensions(glfwExtensions, glfwExtensions + glfwExtensionCount);
 #endif
 
-#if RETRO_PLATFORM == RETRO_OSX
-    extensions.emplace_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
-    instanceInfo.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
-#endif
-
 #ifndef VK_DEBUG
     instanceInfo.enabledLayerCount = 0;
 #else
