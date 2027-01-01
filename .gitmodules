@@ -4,9 +4,6 @@
 [submodule "dependencies/all/stb_vorbis"]
 	path = dependencies/all/stb_vorbis
 	url = https://github.com/nothings/stb
-[submodule "depdendencies/sdl3/SDL_shadercross"]
-	path = dependencies/sdl3/SDL_shadercross
-	url = https://github.com/libsdl-org/SDL_shadercross
 [submodule "dependencies/sdl3/SDL_shadercross"]
 	path = dependencies/sdl3/SDL_shadercross
 	url = https://github.com/libsdl-org/SDL_shadercross
