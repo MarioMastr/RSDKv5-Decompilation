@@ -7,3 +7,6 @@
 [submodule "depdendencies/sdl3/SDL_shadercross"]
 	path = dependencies/sdl3/SDL_shadercross
 	url = https://github.com/libsdl-org/SDL_shadercross
+[submodule "dependencies/sdl3/SDL_shadercross"]
+	path = dependencies/sdl3/SDL_shadercross
+	url = https://github.com/libsdl-org/SDL_shadercross
